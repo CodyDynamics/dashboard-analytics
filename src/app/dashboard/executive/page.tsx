@@ -369,7 +369,7 @@ export default function ExecutiveDashboardPage() {
 
       <ReportCard
         title="Court bookings sample"
-        description="Filtered rows — pricing tier, sport, court envelope"
+        description="Filtered rows — `court_bookings` snapshots (sport, courtType, tier, type, payment, status)"
       >
         {bookings.isPending ? (
           <Skeleton className="h-48 w-full rounded-lg" />
@@ -382,6 +382,7 @@ export default function ExecutiveDashboardPage() {
                 <TableHead>Court</TableHead>
                 <TableHead>Sport / envelope</TableHead>
                 <TableHead>Tier</TableHead>
+                <TableHead>Type</TableHead>
                 <TableHead className="text-right">Total</TableHead>
                 <TableHead>Status</TableHead>
               </TableRow>
@@ -404,6 +405,11 @@ export default function ExecutiveDashboardPage() {
                   <TableCell>
                     <Badge variant="secondary">{b.pricingTier}</Badge>
                   </TableCell>
+                  <TableCell>
+                    <span className="text-muted-foreground text-xs">
+                      {b.bookingType}
+                    </span>
+                  </TableCell>
                   <TableCell className="text-right tabular-nums">
                     ${b.totalPrice.toFixed(2)}
                   </TableCell>
@@ -412,10 +418,12 @@ export default function ExecutiveDashboardPage() {
                       variant={
                         b.bookingStatus === "cancelled"
                           ? "destructive"
-                          : "outline"
+                          : b.bookingStatus === "pending"
+                            ? "secondary"
+                            : "outline"
                       }
                     >
-                      {b.bookingStatus}
+                      {b.bookingStatus} · {b.paymentStatus}
                     </Badge>
                   </TableCell>
                 </TableRow>

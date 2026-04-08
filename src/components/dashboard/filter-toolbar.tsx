@@ -9,52 +9,47 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select"
-import { mockBranches, mockLocations, mockOrganizations } from "@/data/mock-dashboard"
+import { mockLocations } from "@/data/mock-dashboard"
 import {
   useDashboardFilters,
+  type LocationVisibilityFilter,
   type SportFilter,
 } from "@/stores/dashboard-filters-store"
 import { RotateCcw } from "lucide-react"
 import { useMemo } from "react"
 
 export function FilterToolbar() {
-  const organizationId = useDashboardFilters((s) => s.organizationId)
+  const visibility = useDashboardFilters((s) => s.visibility)
   const locationId = useDashboardFilters((s) => s.locationId)
   const sport = useDashboardFilters((s) => s.sport)
-  const setOrganizationId = useDashboardFilters((s) => s.setOrganizationId)
+  const setVisibility = useDashboardFilters((s) => s.setVisibility)
   const setLocationId = useDashboardFilters((s) => s.setLocationId)
   const setSport = useDashboardFilters((s) => s.setSport)
   const reset = useDashboardFilters((s) => s.reset)
 
   const locationOptions = useMemo(() => {
-    if (organizationId === "all") return mockLocations
-    const branchIds = new Set(
-      mockBranches
-        .filter((b) => b.organizationId === organizationId)
-        .map((b) => b.id)
-    )
-    return mockLocations.filter((l) => branchIds.has(l.branchId))
-  }, [organizationId])
+    if (visibility === "all") return mockLocations
+    return mockLocations.filter((l) => l.visibility === visibility)
+  }, [visibility])
 
   return (
     <div className="bg-gradient-to-br from-card via-card to-primary/[0.07] flex flex-col gap-4 rounded-xl border border-primary/20 p-4 shadow-md ring-1 ring-primary/10 sm:flex-row sm:flex-wrap sm:items-end dark:to-primary/10">
       <div className="grid flex-1 gap-4 sm:grid-cols-3">
         <div className="space-y-2">
-          <Label htmlFor="org-filter">Organization</Label>
+          <Label htmlFor="visibility-filter">Location visibility</Label>
           <Select
-            value={organizationId}
-            onValueChange={(v) => setOrganizationId(v as typeof organizationId)}
+            value={visibility}
+            onValueChange={(v) =>
+              setVisibility(v as LocationVisibilityFilter)
+            }
           >
-            <SelectTrigger id="org-filter" className="w-full">
+            <SelectTrigger id="visibility-filter" className="w-full">
               <SelectValue placeholder="All" />
             </SelectTrigger>
             <SelectContent>
-              <SelectItem value="all">All organizations</SelectItem>
-              {mockOrganizations.map((o) => (
-                <SelectItem key={o.id} value={o.id}>
-                  {o.name}
-                </SelectItem>
-              ))}
+              <SelectItem value="all">All (public + private)</SelectItem>
+              <SelectItem value="public">Public venues</SelectItem>
+              <SelectItem value="private">Private venues</SelectItem>
             </SelectContent>
           </Select>
         </div>

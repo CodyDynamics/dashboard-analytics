@@ -1,56 +1,108 @@
 /**
- * Mock analytics dataset aligned with DATABASE_ERD.md (Booking Tennis).
- * Single source for all dashboard templates — swap for API responses later.
+ * Mock analytics aligned with DATABASE_ERD.md (§7–§8, registered TypeORM entities).
+ * `organizations` / `branches` are not in the live API — omitted. Swap for API later.
  */
-
-export type Organization = {
-  id: string
-  name: string
-  status: "active" | "inactive"
-}
-
-export type Branch = {
-  id: string
-  organizationId: string
-  name: string
-}
 
 export type LocationVisibility = "public" | "private"
 
+export type LocationKind = "root" | "child"
+
+export type MemberCourtPriceBasis = "discount_from_public" | "fixed_member_rate"
+
+export type SportCode = "tennis" | "pickleball"
+
 export type Location = {
   id: string
-  branchId: string
+  parentLocationId: string | null
+  kind: LocationKind
   name: string
+  address: string | null
   timezone: string
   visibility: LocationVisibility
+  membershipInitiationFeeCents: number
   membershipMonthlyFeeCents: number
   memberCourtDiscountPercent: number
+  memberCourtPriceBasis: MemberCourtPriceBasis
   status: "active" | "inactive"
+}
+
+/** Sub-venue under a location (`areas` table). */
+export type Area = {
+  id: string
+  locationId: string
+  name: string
+  description: string | null
+  status: "active" | "inactive"
+  visibility: LocationVisibility
+}
+
+/** Catalog row (`sports` table). Courts reference codes in `courts.sports[]`. */
+export type SportCatalogRow = {
+  id: string
+  code: SportCode
+  name: string
+}
+
+/** `location_booking_windows` — slot policy rows. */
+export type LocationBookingWindow = {
+  id: string
+  locationId: string
+  courtId: string | null
+  sport: string
+  courtType: "indoor" | "outdoor"
+  windowStartTime: string
+  windowEndTime: string
+  allowedDurationMinutes: string
+  slotGridMinutes: number
+  sortOrder: number
+  isActive: boolean
 }
 
 export type Court = {
   id: string
   locationId: string
+  areaId: string | null
   name: string
-  sport: "tennis" | "pickleball"
-  type: "indoor" | "outdoor"
+  courtTypes: ("indoor" | "outdoor")[]
+  sports: SportCode[]
   pricePerHourPublic: number
-  status: "active" | "inactive"
+  pricePerHourMember: number | null
+  status: "active" | "inactive" | "maintenance"
 }
 
-export type BookingStatus = "confirmed" | "cancelled" | "completed"
+export function courtPrimarySport(c: Court): SportCode {
+  return c.sports[0] ?? "tennis"
+}
+
+export function courtPrimaryCourtType(c: Court): "indoor" | "outdoor" {
+  return c.courtTypes[0] ?? "outdoor"
+}
+
+export type BookingStatus =
+  | "pending"
+  | "confirmed"
+  | "cancelled"
+  | "completed"
+
+export type PaymentStatus = "unpaid" | "paid" | "refunded"
+
+export type CourtBookingType = "COURT_ONLY" | "COURT_COACH"
 
 export type CourtBookingRow = {
   id: string
   bookingDate: string
   locationId: string
   courtId: string
-  sport: "tennis" | "pickleball"
+  sport: SportCode
   courtType: "indoor" | "outdoor"
   pricingTier: "public" | "member"
+  bookingType: CourtBookingType
+  paymentStatus: PaymentStatus
   totalPrice: number
   durationMinutes: number
   bookingStatus: BookingStatus
+  coachId: string | null
+  userLocationMembershipId: string | null
   hourOfDay: number
   dayOfWeek: number
 }
@@ -69,10 +121,10 @@ export type UserLocationMembership = {
   status: MembershipStatus
 }
 
+/** Ledger rows — location comes from `user_location_memberships` via FK. */
 export type MembershipTransaction = {
   id: string
   userLocationMembershipId: string
-  locationId: string
   type: "initiation" | "monthly" | "refund" | "adjustment" | "promo"
   amountCents: number
   currency: string
@@ -82,17 +134,33 @@ export type MembershipTransaction = {
 
 export type Coach = {
   id: string
-  locationId: string
+  userId: string
   fullName: string
+  hourlyRate: number
+  experienceYears: number
 }
 
 export type CoachSession = {
   id: string
   coachId: string
   locationId: string
+  courtId: string | null
   sessionDate: string
-  revenue: number
   durationMinutes: number
+  sessionType: "private" | "group"
+  status: "scheduled" | "completed" | "cancelled"
+}
+
+export function coachSessionRevenueUsd(
+  session: CoachSession,
+  coaches: Pick<Coach, "id" | "hourlyRate">[]
+): number {
+  if (session.status === "cancelled") return 0
+  const coach = coaches.find((c) => c.id === session.coachId)
+  if (!coach) return 0
+  return (
+    Math.round(((coach.hourlyRate * session.durationMinutes) / 60) * 100) / 100
+  )
 }
 
 export type ExecutiveSummary = {
@@ -131,8 +199,10 @@ export type CourtUtilization = {
   courtId: string
   courtName: string
   locationName: string
-  sport: "tennis" | "pickleball"
+  /** Primary label when `courts.sports[]` has multiple codes */
+  sport: SportCode
   type: "indoor" | "outdoor"
+  sportsOffered: SportCode[]
   bookedHours: number
   availableHours: number
   utilizationPct: number
@@ -181,67 +251,151 @@ export type HeatCell = {
   bookings: number
 }
 
-export const mockOrganizations: Organization[] = [
-  { id: "org-1", name: "Ace Tennis Group", status: "active" },
-  { id: "org-2", name: "Pickle & Roll Co.", status: "active" },
+export const mockSportsCatalog: SportCatalogRow[] = [
+  { id: "sp-tennis", code: "tennis", name: "Tennis" },
+  { id: "sp-pickle", code: "pickleball", name: "Pickleball" },
 ]
 
-export const mockBranches: Branch[] = [
-  { id: "br-1", organizationId: "org-1", name: "Metro North" },
-  { id: "br-2", organizationId: "org-1", name: "Metro South" },
-  { id: "br-3", organizationId: "org-2", name: "Coastal" },
+export const mockAreas: Area[] = [
+  {
+    id: "area-r-indoor",
+    locationId: "loc-riverside",
+    name: "Riverside — Indoor hall",
+    description: "Climate-controlled bank",
+    status: "active",
+    visibility: "private",
+  },
+  {
+    id: "area-d-main",
+    locationId: "loc-downtown",
+    name: "Downtown — Main campus",
+    description: null,
+    status: "active",
+    visibility: "public",
+  },
+  {
+    id: "area-h-pickle",
+    locationId: "loc-harbor",
+    name: "Harbor — Pickle campus",
+    description: null,
+    status: "active",
+    visibility: "private",
+  },
 ]
 
 export const mockLocations: Location[] = [
   {
     id: "loc-riverside",
-    branchId: "br-1",
+    parentLocationId: null,
+    kind: "child",
     name: "Riverside Club",
+    address: "1200 River Rd, Chicago, IL",
     timezone: "America/Chicago",
     visibility: "private",
+    membershipInitiationFeeCents: 25000,
     membershipMonthlyFeeCents: 12900,
     memberCourtDiscountPercent: 20,
+    memberCourtPriceBasis: "discount_from_public",
     status: "active",
   },
   {
     id: "loc-downtown",
-    branchId: "br-1",
+    parentLocationId: null,
+    kind: "child",
     name: "Downtown Courts",
+    address: "400 N State St, Chicago, IL",
     timezone: "America/Chicago",
     visibility: "public",
+    membershipInitiationFeeCents: 0,
     membershipMonthlyFeeCents: 0,
     memberCourtDiscountPercent: 0,
+    memberCourtPriceBasis: "discount_from_public",
     status: "active",
   },
   {
     id: "loc-lakeside",
-    branchId: "br-2",
+    parentLocationId: null,
+    kind: "child",
     name: "Lakeside Arena",
+    address: "88 Lake Dr, Evanston, IL",
     timezone: "America/Chicago",
     visibility: "public",
+    membershipInitiationFeeCents: 0,
     membershipMonthlyFeeCents: 0,
     memberCourtDiscountPercent: 0,
+    memberCourtPriceBasis: "discount_from_public",
     status: "active",
   },
   {
     id: "loc-harbor",
-    branchId: "br-3",
+    parentLocationId: null,
+    kind: "child",
     name: "Harbor Pickle Hub",
+    address: "55 Pier Ave, Los Angeles, CA",
     timezone: "America/Los_Angeles",
     visibility: "private",
+    membershipInitiationFeeCents: 15000,
     membershipMonthlyFeeCents: 9900,
     memberCourtDiscountPercent: 15,
+    memberCourtPriceBasis: "fixed_member_rate",
     status: "active",
   },
   {
     id: "loc-sunset",
-    branchId: "br-3",
+    parentLocationId: null,
+    kind: "child",
     name: "Sunset Public Courts",
+    address: null,
     timezone: "America/Los_Angeles",
     visibility: "public",
+    membershipInitiationFeeCents: 0,
     membershipMonthlyFeeCents: 0,
     memberCourtDiscountPercent: 0,
+    memberCourtPriceBasis: "discount_from_public",
     status: "inactive",
+  },
+]
+
+/** Sample booking windows — matches `location_booking_windows` JSON durations string. */
+export const mockLocationBookingWindows: LocationBookingWindow[] = [
+  {
+    id: "lbw-r-tennis-in",
+    locationId: "loc-riverside",
+    courtId: null,
+    sport: "tennis",
+    courtType: "indoor",
+    windowStartTime: "07:00",
+    windowEndTime: "22:00",
+    allowedDurationMinutes: "[30,60,90]",
+    slotGridMinutes: 30,
+    sortOrder: 0,
+    isActive: true,
+  },
+  {
+    id: "lbw-d-pb-in",
+    locationId: "loc-downtown",
+    courtId: null,
+    sport: "pickleball",
+    courtType: "indoor",
+    windowStartTime: "06:00",
+    windowEndTime: "23:00",
+    allowedDurationMinutes: "[30,60,90,120]",
+    slotGridMinutes: 30,
+    sortOrder: 0,
+    isActive: true,
+  },
+  {
+    id: "lbw-h-pb-out",
+    locationId: "loc-harbor",
+    courtId: "court-h1",
+    sport: "pickleball",
+    courtType: "outdoor",
+    windowStartTime: "08:00",
+    windowEndTime: "20:00",
+    allowedDurationMinutes: "[30,60]",
+    slotGridMinutes: 30,
+    sortOrder: 0,
+    isActive: true,
   },
 ]
 
@@ -249,65 +403,79 @@ export const mockCourts: Court[] = [
   {
     id: "court-r1",
     locationId: "loc-riverside",
+    areaId: "area-r-indoor",
     name: "Court 1 — Indoor",
-    sport: "tennis",
-    type: "indoor",
+    courtTypes: ["indoor"],
+    sports: ["tennis"],
     pricePerHourPublic: 48,
+    pricePerHourMember: 40,
     status: "active",
   },
   {
     id: "court-r2",
     locationId: "loc-riverside",
+    areaId: null,
     name: "Court 2 — Outdoor",
-    sport: "tennis",
-    type: "outdoor",
+    courtTypes: ["outdoor"],
+    sports: ["tennis", "pickleball"],
     pricePerHourPublic: 42,
+    pricePerHourMember: null,
     status: "active",
   },
   {
     id: "court-d1",
     locationId: "loc-downtown",
+    areaId: "area-d-main",
     name: "Center Court",
-    sport: "tennis",
-    type: "indoor",
+    courtTypes: ["indoor"],
+    sports: ["tennis"],
     pricePerHourPublic: 55,
+    pricePerHourMember: null,
     status: "active",
   },
   {
     id: "court-d2",
     locationId: "loc-downtown",
+    areaId: "area-d-main",
     name: "Pickle A",
-    sport: "pickleball",
-    type: "indoor",
+    courtTypes: ["indoor"],
+    sports: ["pickleball"],
     pricePerHourPublic: 36,
+    pricePerHourMember: null,
     status: "active",
   },
   {
     id: "court-l1",
     locationId: "loc-lakeside",
+    areaId: null,
     name: "Lake View",
-    sport: "tennis",
-    type: "outdoor",
+    courtTypes: ["outdoor"],
+    sports: ["tennis"],
     pricePerHourPublic: 40,
+    pricePerHourMember: null,
     status: "active",
   },
   {
     id: "court-h1",
     locationId: "loc-harbor",
+    areaId: "area-h-pickle",
     name: "Harbor 1",
-    sport: "pickleball",
-    type: "outdoor",
+    courtTypes: ["outdoor"],
+    sports: ["pickleball"],
     pricePerHourPublic: 32,
+    pricePerHourMember: 28,
     status: "active",
   },
   {
     id: "court-h2",
     locationId: "loc-harbor",
+    areaId: "area-h-pickle",
     name: "Harbor 2",
-    sport: "pickleball",
-    type: "indoor",
+    courtTypes: ["indoor"],
+    sports: ["pickleball"],
     pricePerHourPublic: 38,
-    status: "active",
+    pricePerHourMember: 32,
+    status: "maintenance",
   },
 ]
 
@@ -323,9 +491,13 @@ export const mockCourtBookings: CourtBookingRow[] = [
     sport: "tennis",
     courtType: "indoor",
     pricingTier: "member",
-    totalPrice: 38.4,
+    bookingType: "COURT_ONLY",
+    paymentStatus: "paid",
+    totalPrice: 40,
     durationMinutes: 60,
     bookingStatus: "completed",
+    coachId: null,
+    userLocationMembershipId: "m-1",
     hourOfDay: 9,
     dayOfWeek: 6,
   },
@@ -337,9 +509,13 @@ export const mockCourtBookings: CourtBookingRow[] = [
     sport: "tennis",
     courtType: "indoor",
     pricingTier: "public",
-    totalPrice: 55,
+    bookingType: "COURT_COACH",
+    paymentStatus: "paid",
+    totalPrice: 145,
     durationMinutes: 60,
     bookingStatus: "confirmed",
+    coachId: "c-2",
+    userLocationMembershipId: null,
     hourOfDay: 18,
     dayOfWeek: 0,
   },
@@ -351,9 +527,13 @@ export const mockCourtBookings: CourtBookingRow[] = [
     sport: "pickleball",
     courtType: "indoor",
     pricingTier: "public",
+    bookingType: "COURT_ONLY",
+    paymentStatus: "paid",
     totalPrice: 54,
     durationMinutes: 90,
     bookingStatus: "confirmed",
+    coachId: null,
+    userLocationMembershipId: null,
     hourOfDay: 19,
     dayOfWeek: 0,
   },
@@ -365,9 +545,13 @@ export const mockCourtBookings: CourtBookingRow[] = [
     sport: "tennis",
     courtType: "outdoor",
     pricingTier: "public",
+    bookingType: "COURT_ONLY",
+    paymentStatus: "refunded",
     totalPrice: 40,
     durationMinutes: 60,
     bookingStatus: "cancelled",
+    coachId: null,
+    userLocationMembershipId: null,
     hourOfDay: 17,
     dayOfWeek: 1,
   },
@@ -379,9 +563,13 @@ export const mockCourtBookings: CourtBookingRow[] = [
     sport: "pickleball",
     courtType: "outdoor",
     pricingTier: "member",
-    totalPrice: 27.2,
+    bookingType: "COURT_ONLY",
+    paymentStatus: "paid",
+    totalPrice: 28,
     durationMinutes: 60,
     bookingStatus: "completed",
+    coachId: null,
+    userLocationMembershipId: "m-3",
     hourOfDay: 12,
     dayOfWeek: 2,
   },
@@ -393,9 +581,13 @@ export const mockCourtBookings: CourtBookingRow[] = [
     sport: "tennis",
     courtType: "outdoor",
     pricingTier: "member",
+    bookingType: "COURT_ONLY",
+    paymentStatus: "paid",
     totalPrice: 33.6,
     durationMinutes: 60,
     bookingStatus: "completed",
+    coachId: null,
+    userLocationMembershipId: "m-2",
     hourOfDay: 7,
     dayOfWeek: 3,
   },
@@ -407,9 +599,13 @@ export const mockCourtBookings: CourtBookingRow[] = [
     sport: "pickleball",
     courtType: "indoor",
     pricingTier: "public",
+    bookingType: "COURT_ONLY",
+    paymentStatus: "unpaid",
     totalPrice: 38,
     durationMinutes: 60,
-    bookingStatus: "confirmed",
+    bookingStatus: "pending",
+    coachId: null,
+    userLocationMembershipId: null,
     hourOfDay: 20,
     dayOfWeek: 4,
   },
@@ -421,9 +617,13 @@ export const mockCourtBookings: CourtBookingRow[] = [
     sport: "pickleball",
     courtType: "indoor",
     pricingTier: "public",
+    bookingType: "COURT_ONLY",
+    paymentStatus: "paid",
     totalPrice: 72,
     durationMinutes: 120,
     bookingStatus: "completed",
+    coachId: null,
+    userLocationMembershipId: null,
     hourOfDay: 10,
     dayOfWeek: 5,
   },
@@ -435,9 +635,13 @@ export const mockCourtBookings: CourtBookingRow[] = [
     sport: "tennis",
     courtType: "indoor",
     pricingTier: "member",
-    totalPrice: 57.6,
+    bookingType: "COURT_COACH",
+    paymentStatus: "paid",
+    totalPrice: 175,
     durationMinutes: 90,
     bookingStatus: "confirmed",
+    coachId: "c-1",
+    userLocationMembershipId: "m-1",
     hourOfDay: 16,
     dayOfWeek: 6,
   },
@@ -449,11 +653,33 @@ export const mockCourtBookings: CourtBookingRow[] = [
     sport: "tennis",
     courtType: "outdoor",
     pricingTier: "public",
+    bookingType: "COURT_ONLY",
+    paymentStatus: "paid",
     totalPrice: 80,
     durationMinutes: 120,
     bookingStatus: "completed",
+    coachId: null,
+    userLocationMembershipId: null,
     hourOfDay: 8,
     dayOfWeek: 0,
+  },
+  {
+    id: "bk-11",
+    bookingDate: "2026-03-10",
+    locationId: "loc-riverside",
+    courtId: "court-r2",
+    sport: "pickleball",
+    courtType: "outdoor",
+    pricingTier: "public",
+    bookingType: "COURT_ONLY",
+    paymentStatus: "paid",
+    totalPrice: 21,
+    durationMinutes: 30,
+    bookingStatus: "completed",
+    coachId: null,
+    userLocationMembershipId: null,
+    hourOfDay: 14,
+    dayOfWeek: 1,
   },
 ]
 
@@ -475,7 +701,6 @@ export const mockMembershipTransactions: MembershipTransaction[] = [
   {
     id: "tx-1",
     userLocationMembershipId: "m-1",
-    locationId: "loc-riverside",
     type: "initiation",
     amountCents: 25000,
     currency: "USD",
@@ -485,7 +710,6 @@ export const mockMembershipTransactions: MembershipTransaction[] = [
   {
     id: "tx-2",
     userLocationMembershipId: "m-1",
-    locationId: "loc-riverside",
     type: "monthly",
     amountCents: 12900,
     currency: "USD",
@@ -495,7 +719,6 @@ export const mockMembershipTransactions: MembershipTransaction[] = [
   {
     id: "tx-3",
     userLocationMembershipId: "m-1",
-    locationId: "loc-riverside",
     type: "monthly",
     amountCents: 12900,
     currency: "USD",
@@ -505,7 +728,6 @@ export const mockMembershipTransactions: MembershipTransaction[] = [
   {
     id: "tx-4",
     userLocationMembershipId: "m-3",
-    locationId: "loc-harbor",
     type: "initiation",
     amountCents: 15000,
     currency: "USD",
@@ -515,7 +737,6 @@ export const mockMembershipTransactions: MembershipTransaction[] = [
   {
     id: "tx-5",
     userLocationMembershipId: "m-3",
-    locationId: "loc-harbor",
     type: "monthly",
     amountCents: 9900,
     currency: "USD",
@@ -525,7 +746,6 @@ export const mockMembershipTransactions: MembershipTransaction[] = [
   {
     id: "tx-6",
     userLocationMembershipId: "m-4",
-    locationId: "loc-harbor",
     type: "adjustment",
     amountCents: -1500,
     currency: "USD",
@@ -535,7 +755,6 @@ export const mockMembershipTransactions: MembershipTransaction[] = [
   {
     id: "tx-7",
     userLocationMembershipId: "m-2",
-    locationId: "loc-riverside",
     type: "promo",
     amountCents: -2900,
     currency: "USD",
@@ -544,10 +763,36 @@ export const mockMembershipTransactions: MembershipTransaction[] = [
   },
 ]
 
+/** Resolve `locations.id` via `user_location_memberships` (ERD: no location on ledger row). */
+export function membershipTransactionLocationId(
+  t: MembershipTransaction
+): string | undefined {
+  const m = mockMemberships.find((x) => x.id === t.userLocationMembershipId)
+  return m?.locationId
+}
+
 export const mockCoaches: Coach[] = [
-  { id: "c-1", locationId: "loc-riverside", fullName: "Jordan Lee" },
-  { id: "c-2", locationId: "loc-downtown", fullName: "Sam Rivera" },
-  { id: "c-3", locationId: "loc-harbor", fullName: "Taylor Kim" },
+  {
+    id: "c-1",
+    userId: "user-coach-jordan",
+    fullName: "Jordan Lee",
+    hourlyRate: 90,
+    experienceYears: 8,
+  },
+  {
+    id: "c-2",
+    userId: "user-coach-sam",
+    fullName: "Sam Rivera",
+    hourlyRate: 85,
+    experienceYears: 12,
+  },
+  {
+    id: "c-3",
+    userId: "user-coach-taylor",
+    fullName: "Taylor Kim",
+    hourlyRate: 78,
+    experienceYears: 5,
+  },
 ]
 
 export const mockCoachSessions: CoachSession[] = [
@@ -555,49 +800,61 @@ export const mockCoachSessions: CoachSession[] = [
     id: "cs-1",
     coachId: "c-1",
     locationId: "loc-riverside",
+    courtId: "court-r1",
     sessionDate: "2026-03-01",
-    revenue: 120,
     durationMinutes: 60,
+    sessionType: "private",
+    status: "completed",
   },
   {
     id: "cs-2",
     coachId: "c-1",
     locationId: "loc-riverside",
+    courtId: "court-r1",
     sessionDate: "2026-03-03",
-    revenue: 90,
     durationMinutes: 45,
+    sessionType: "private",
+    status: "completed",
   },
   {
     id: "cs-3",
     coachId: "c-2",
     locationId: "loc-downtown",
+    courtId: "court-d1",
     sessionDate: "2026-03-02",
-    revenue: 150,
     durationMinutes: 90,
+    sessionType: "group",
+    status: "completed",
   },
   {
     id: "cs-4",
     coachId: "c-2",
     locationId: "loc-downtown",
+    courtId: "court-d1",
     sessionDate: "2026-03-05",
-    revenue: 200,
     durationMinutes: 120,
+    sessionType: "private",
+    status: "scheduled",
   },
   {
     id: "cs-5",
     coachId: "c-3",
     locationId: "loc-harbor",
+    courtId: "court-h1",
     sessionDate: "2026-03-04",
-    revenue: 85,
     durationMinutes: 60,
+    sessionType: "group",
+    status: "completed",
   },
   {
     id: "cs-6",
     coachId: "c-3",
     locationId: "loc-harbor",
+    courtId: "court-h1",
     sessionDate: "2026-03-06",
-    revenue: 110,
     durationMinutes: 60,
+    sessionType: "private",
+    status: "cancelled",
   },
 ]
 
@@ -805,8 +1062,9 @@ export const mockCourtUtilization: CourtUtilization[] = mockCourts
       courtId: c.id,
       courtName: c.name,
       locationName: locName(c.locationId),
-      sport: c.sport,
-      type: c.type,
+      sport: courtPrimarySport(c),
+      type: courtPrimaryCourtType(c),
+      sportsOffered: [...c.sports],
       bookedHours: booked,
       availableHours: available,
       utilizationPct: Math.min(100, Math.round((booked / available) * 100)),
@@ -827,13 +1085,14 @@ export const mockMembershipOverview: MembershipOverview = {
   newMembersLast30d: 11,
 }
 
+/** Slot-first wizard (ERD §1.4) — auto court assignment on confirm. */
 export const mockBookingFunnel: FunnelStep[] = [
-  { step: "Sport selected", users: 10000, dropOffPct: null },
-  { step: "Indoor / outdoor", users: 8200, dropOffPct: 18 },
-  { step: "Date picked", users: 7100, dropOffPct: 13.4 },
-  { step: "Window + duration", users: 5400, dropOffPct: 23.9 },
-  { step: "Court selected", users: 4800, dropOffPct: 11.1 },
-  { step: "Confirmed", users: 3620, dropOffPct: 24.6 },
+  { step: "Sport (activity)", users: 10000, dropOffPct: null },
+  { step: "Indoor / outdoor", users: 8350, dropOffPct: 16.5 },
+  { step: "Duration", users: 7680, dropOffPct: 8 },
+  { step: "Date picked", users: 6920, dropOffPct: 9.9 },
+  { step: "Slot selected", users: 5180, dropOffPct: 25.1 },
+  { step: "Confirmed booking", users: 3840, dropOffPct: 25.9 },
 ]
 
 export const mockCoachPerformance: CoachPerformance[] = [
@@ -1033,8 +1292,9 @@ export const mockFinanceLedger: MembershipTransaction[] =
 
 /** Single bundle export for API-shaped responses */
 export const mockDashboardBundle = {
-  organizations: mockOrganizations,
-  branches: mockBranches,
+  sportsCatalog: mockSportsCatalog,
+  areas: mockAreas,
+  locationBookingWindows: mockLocationBookingWindows,
   locations: mockLocations,
   courts: mockCourts,
   courtBookings: mockCourtBookings,

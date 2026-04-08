@@ -2,8 +2,8 @@
 
 import { useQuery } from "@tanstack/react-query"
 import {
+  coachSessionRevenueUsd,
   mockBookingFunnel,
-  mockBranches,
   mockCoachPerformance,
   mockCoachSessions,
   mockCoaches,
@@ -23,24 +23,19 @@ import {
 } from "@/lib/dashboard/apply-filters"
 import { mockLatency } from "@/lib/dashboard/mock-fetch"
 import { dashboardKeys } from "@/lib/dashboard/query-keys"
-import { useDashboardFilters } from "@/stores/dashboard-filters-store"
+import {
+  useDashboardFilters,
+  type LocationVisibilityFilter,
+} from "@/stores/dashboard-filters-store"
 import { useMemo } from "react"
 
 function useFilterKey() {
-  const organizationId = useDashboardFilters((s) => s.organizationId)
+  const visibility = useDashboardFilters((s) => s.visibility)
   const locationId = useDashboardFilters((s) => s.locationId)
   const sport = useDashboardFilters((s) => s.sport)
   return useMemo(
-    () => ({ organizationId, locationId, sport }),
-    [organizationId, locationId, sport]
-  )
-}
-
-function branchIdsForOrg(organizationId: string) {
-  return new Set(
-    mockBranches
-      .filter((b) => b.organizationId === organizationId)
-      .map((b) => b.id)
+    () => ({ visibility, locationId, sport }),
+    [visibility, locationId, sport]
   )
 }
 
@@ -48,19 +43,20 @@ function filterLocationsPerformance(fk: ReturnType<typeof useFilterKey>) {
   return mockLocationPerformance.filter((row) => {
     if (fk.locationId !== "all" && row.locationId !== fk.locationId)
       return false
-    if (fk.organizationId !== "all") {
-      const branches = branchIdsForOrg(fk.organizationId)
+    if (fk.visibility !== "all") {
       const loc = mockLocations.find((l) => l.id === row.locationId)
-      if (!loc || !branches.has(loc.branchId)) return false
+      if (!loc || loc.visibility !== fk.visibility) return false
     }
     return true
   })
 }
 
-function locationIdsForOrg(organizationId: string) {
-  const branches = branchIdsForOrg(organizationId)
+function locationIdsForVisibility(visibility: LocationVisibilityFilter) {
+  if (visibility === "all") return null
   return new Set(
-    mockLocations.filter((l) => branches.has(l.branchId)).map((l) => l.id)
+    mockLocations
+      .filter((l) => l.visibility === visibility)
+      .map((l) => l.id)
   )
 }
 
@@ -72,7 +68,7 @@ export function useExecutiveQuery() {
       const locRows = filterLocationsPerformance(fk)
       const base = { ...mockExecutiveSummary }
       const totalRev = mockLocationPerformance.reduce((s, r) => s + r.revenue, 0)
-      if (fk.locationId !== "all" || fk.organizationId !== "all") {
+      if (fk.locationId !== "all" || fk.visibility !== "all") {
         const ratio =
           locRows.length > 0
             ? locRows.reduce((s, r) => s + r.revenue, 0) / totalRev
@@ -154,23 +150,27 @@ export function useCoachAnalyticsQuery() {
     queryKey: dashboardKeys.coaches(fk),
     queryFn: async () => {
       let coaches = mockCoachPerformance
-      let sessions = mockCoachSessions
+      let sessions = mockCoachSessions.map((s) => ({
+        ...s,
+        revenue: coachSessionRevenueUsd(s, mockCoaches),
+      }))
+      const visSet = locationIdsForVisibility(fk.visibility)
       if (fk.locationId !== "all") {
         const cids = new Set(
-          mockCoaches
-            .filter((c) => c.locationId === fk.locationId)
-            .map((c) => c.id)
+          mockCoachSessions
+            .filter((s) => s.locationId === fk.locationId)
+            .map((s) => s.coachId)
         )
         coaches = coaches.filter((c) => cids.has(c.coachId))
         sessions = sessions.filter((s) => s.locationId === fk.locationId)
-      } else if (fk.organizationId !== "all") {
-        const locIds = locationIdsForOrg(fk.organizationId)
-        coaches = coaches.filter((c) =>
-          mockCoaches.some(
-            (mc) => mc.id === c.coachId && locIds.has(mc.locationId)
-          )
+      } else if (visSet) {
+        const cids = new Set(
+          mockCoachSessions
+            .filter((s) => visSet.has(s.locationId))
+            .map((s) => s.coachId)
         )
-        sessions = sessions.filter((s) => locIds.has(s.locationId))
+        coaches = coaches.filter((c) => cids.has(c.coachId))
+        sessions = sessions.filter((s) => visSet.has(s.locationId))
       }
       return mockLatency({ coaches, sessions })
     },

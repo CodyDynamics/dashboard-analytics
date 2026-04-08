@@ -207,8 +207,8 @@ export default function CourtsDashboardPage() {
                       {r.locationName}
                     </p>
                   </div>
-                  <div className="flex items-center gap-2">
-                    <Badge variant="outline">{r.sport}</Badge>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Badge variant="outline">{r.sportsOffered.join(" · ")}</Badge>
                     <Badge variant="secondary">{r.type}</Badge>
                     <span className="text-muted-foreground text-xs tabular-nums">
                       {r.bookedHours}h / {r.availableHours}h

@@ -18,7 +18,11 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table"
-import { mockFinanceByType, mockLocations } from "@/data/mock-dashboard"
+import {
+  membershipTransactionLocationId,
+  mockFinanceByType,
+  mockLocations,
+} from "@/data/mock-dashboard"
 import { useFinanceLedgerQuery } from "@/hooks/use-dashboard-queries"
 import { usd2 } from "@/lib/format"
 import { useMemo } from "react"
@@ -105,7 +109,7 @@ export default function FinanceDashboardPage() {
     <div className="space-y-8">
       <PageHeader
         title="Membership ledger"
-        subtitle="Typed cash movements, composition pie, running balance, and fact table — `membership_transactions` shape."
+        subtitle="Typed cash movements — `membership_transactions`; location is resolved via `user_location_memberships` (ERD)."
       />
 
       <div className="grid gap-6 lg:grid-cols-3">
@@ -251,7 +255,9 @@ export default function FinanceDashboardPage() {
                       {new Date(r.createdAt).toLocaleString("en-US")}
                     </TableCell>
                     <TableCell>
-                      {mockLocations.find((l) => l.id === r.locationId)?.name}
+                      {mockLocations.find(
+                        (l) => l.id === membershipTransactionLocationId(r)
+                      )?.name ?? "—"}
                     </TableCell>
                     <TableCell>
                       <Badge variant={typeVariant(r.type)}>{r.type}</Badge>

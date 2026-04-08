@@ -1,6 +1,6 @@
-import type { CourtBookingRow } from "@/data/mock-dashboard"
+import type { CourtBookingRow, SportCode } from "@/data/mock-dashboard"
 import {
-  mockBranches,
+  membershipTransactionLocationId,
   mockCourtBookings,
   mockCourtUtilization,
   mockLocations,
@@ -10,28 +10,20 @@ import {
 import type { DashboardFilterKey } from "@/lib/dashboard/query-keys"
 import type { SportFilter } from "@/stores/dashboard-filters-store"
 
-function locationIdsForOrg(organizationId: string | "all"): Set<string> | null {
-  if (organizationId === "all") return null
-  const branchIds = new Set(
-    mockBranches.filter((b) => b.organizationId === organizationId).map((b) => b.id)
-  )
-  return new Set(
-    mockLocations.filter((l) => branchIds.has(l.branchId)).map((l) => l.id)
-  )
-}
-
 function locationAllowed(
   locationId: string,
   filters: DashboardFilterKey
 ): boolean {
-  const orgSet = locationIdsForOrg(filters.organizationId)
-  if (orgSet && !orgSet.has(locationId)) return false
+  if (filters.visibility !== "all") {
+    const loc = mockLocations.find((l) => l.id === locationId)
+    if (!loc || loc.visibility !== filters.visibility) return false
+  }
   if (filters.locationId !== "all" && filters.locationId !== locationId)
     return false
   return true
 }
 
-function sportAllowed(sport: "tennis" | "pickleball", sportFilter: SportFilter) {
+function sportAllowed(sport: SportCode, sportFilter: SportFilter) {
   if (sportFilter === "all") return true
   return sport === sportFilter
 }
@@ -79,7 +71,9 @@ export function filterCourtUtilization(filters: DashboardFilterKey) {
 }
 
 export function filterMembershipTransactions(filters: DashboardFilterKey) {
-  return mockMembershipTransactions.filter((t) =>
-    locationAllowed(t.locationId, filters)
-  )
+  return mockMembershipTransactions.filter((t) => {
+    const lid = membershipTransactionLocationId(t)
+    if (!lid) return false
+    return locationAllowed(lid, filters)
+  })
 }

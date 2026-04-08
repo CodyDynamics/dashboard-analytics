@@ -1,7 +1,10 @@
-import type { SportFilter } from "@/stores/dashboard-filters-store"
+import type {
+  LocationVisibilityFilter,
+  SportFilter,
+} from "@/stores/dashboard-filters-store"
 
 export type DashboardFilterKey = {
-  organizationId: string | "all"
+  visibility: LocationVisibilityFilter
   locationId: string | "all"
   sport: SportFilter
 }

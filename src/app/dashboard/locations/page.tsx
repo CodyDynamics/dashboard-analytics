@@ -18,7 +18,11 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table"
-import { mockLocationSparklines, mockRevenueTreemap } from "@/data/mock-dashboard"
+import {
+  mockLocationSparklines,
+  mockLocations,
+  mockRevenueTreemap,
+} from "@/data/mock-dashboard"
 import { useLocationsPerformanceQuery } from "@/hooks/use-dashboard-queries"
 import { usd } from "@/lib/format"
 import {
@@ -202,7 +206,7 @@ export default function LocationsDashboardPage() {
 
       <ReportCard
         title="Detail matrix"
-        description="Visibility matches `locations.visibility` in the ERD"
+        description="`locations.visibility`, `memberCourtPriceBasis`, and initiation fee (ERD §8)"
       >
         {q.isPending ? (
           <Skeleton className="h-56 w-full rounded-lg" />
@@ -212,6 +216,8 @@ export default function LocationsDashboardPage() {
               <TableRow>
                 <TableHead>Location</TableHead>
                 <TableHead>Visibility</TableHead>
+                <TableHead>Member price basis</TableHead>
+                <TableHead className="text-right">Init fee</TableHead>
                 <TableHead className="text-right">Revenue</TableHead>
                 <TableHead className="text-right">Bookings</TableHead>
                 <TableHead className="text-right">Utilization</TableHead>
@@ -219,7 +225,9 @@ export default function LocationsDashboardPage() {
               </TableRow>
             </TableHeader>
             <TableBody>
-              {rows.map((r) => (
+              {rows.map((r) => {
+                const loc = mockLocations.find((l) => l.id === r.locationId)
+                return (
                 <TableRow key={r.locationId}>
                   <TableCell className="font-medium">{r.locationName}</TableCell>
                   <TableCell>
@@ -230,6 +238,14 @@ export default function LocationsDashboardPage() {
                     >
                       {r.visibility}
                     </Badge>
+                  </TableCell>
+                  <TableCell className="text-muted-foreground max-w-[200px] text-xs">
+                    {loc?.memberCourtPriceBasis.replaceAll("_", " ") ?? "—"}
+                  </TableCell>
+                  <TableCell className="text-right tabular-nums text-sm">
+                    {loc
+                      ? usd(loc.membershipInitiationFeeCents / 100)
+                      : "—"}
                   </TableCell>
                   <TableCell className="text-right tabular-nums">
                     {usd(r.revenue)}
@@ -244,7 +260,8 @@ export default function LocationsDashboardPage() {
                     {r.activeMembers}
                   </TableCell>
                 </TableRow>
-              ))}
+                )
+              })}
             </TableBody>
           </Table>
         )}
